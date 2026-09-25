@@ -139,7 +139,6 @@ const castReducer = (state: CastState, action: CastAction): CastState => {
             return {
                 ...state,
                 isSearching: true,
-                devices: state.devices.filter(d => d.protocol === 'external-display'), // Keep external displays
                 error: null, // Clear any search-related errors
             };
 

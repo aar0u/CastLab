@@ -46,6 +46,7 @@ export class CastManager extends EventEmitter {
     private socket: any = null; // UDP socket for SSDP (M-SEARCH)
     private notifySocket: any = null; // UDP socket for SSDP NOTIFY (port 1900)
     private searching = false; // Discovery state
+    private starting = false; // A start already in flight
     private devices: Map<string, Device> = new Map(); // Discovered devices
     private timeout: NodeJS.Timeout | null = null; // Search timeout
     private currentMediaUri: string | null = null;
@@ -190,11 +191,36 @@ export class CastManager extends EventEmitter {
     }
 
     /**
+     * Restarting on every caller leaves no time to find anything
+     */
+    async ensureSearch(duration: number = CastConfig.DEFAULT_SEARCH_DURATION): Promise<void> {
+        if (this.searching) {
+            LogService.info('Discovery', 'Search already running, not restarted');
+            return;
+        }
+        await this.startSearch(duration);
+    }
+
+    /**
      * Starts searching for casting devices.
      * Sends multiple M-SEARCH messages for reliability (UDP is lossy).
      * @param duration - Duration of the search in milliseconds.
      */
     async startSearch(duration: number = CastConfig.DEFAULT_SEARCH_DURATION): Promise<void> {
+        // Claimed before the first await, or two racing calls both get through
+        if (this.starting) {
+            LogService.info('Discovery', 'Start already in flight, ignored');
+            return;
+        }
+        this.starting = true;
+        try {
+            await this.beginSearch(duration);
+        } finally {
+            this.starting = false;
+        }
+    }
+
+    private async beginSearch(duration: number): Promise<void> {
         if (this.searching) {
             await this.stopSearch();
         }
@@ -205,23 +231,9 @@ export class CastManager extends EventEmitter {
             return;
         }
 
+        LogService.info('Discovery', `Search starting, keeping ${this.devices.size} known device(s)`);
         this.emit('searchStarted');
         this.searching = true;
-        // Preserve external display devices during search
-        const externalDisplays = Array.from(this.devices.entries())
-            .filter(([_, d]) => d.protocol === 'external-display');
-        this.devices.clear();
-        for (const [id, device] of externalDisplays) {
-            this.devices.set(id, device);
-        }
-        // Re-emit after searchStarted has been processed by reducer
-        if (externalDisplays.length > 0) {
-            setTimeout(() => {
-                for (const [_, device] of externalDisplays) {
-                    this.emit('deviceAdded', device);
-                }
-            }, 0);
-        }
         this.pendingLocations.clear();
 
         // Resolve WiFi IP for multicast interface binding
@@ -357,7 +369,7 @@ export class CastManager extends EventEmitter {
 
         // Clean up listeners
         this.cleanupListeners();
-        LogService.info('SSDP', `Search stopped, ${this.devices.size} device(s) found`);
+        LogService.info('SSDP', `Search stopped, ${this.devices.size} device(s) known`);
         this.emit('searchStopped');
     }
 
@@ -1213,12 +1225,14 @@ export class CastManager extends EventEmitter {
             const st = headers['ST'] || headers['NT'];
             deviceLocation = headers['LOCATION'];
             const usn = headers['USN']?.trim();
+            // A device announces one USN per service, the uuid identifies the box
+            const deviceKey = usn?.split('::')[0];
 
             // Handle NOTIFY byebye: device is leaving the network
             if (headers['NTS'] === 'ssdp:byebye') {
-                if (usn && this.devices.has(usn)) {
-                    const device = this.devices.get(usn)!;
-                    this.devices.delete(usn);
+                if (deviceKey && this.devices.has(deviceKey)) {
+                    const device = this.devices.get(deviceKey)!;
+                    this.devices.delete(deviceKey);
                     this.pendingLocations.delete(deviceLocation || '');
                     LogService.info('SSDP', `Device left: ${device.name}`);
                     this.emit('deviceRemoved', device);
@@ -1231,7 +1245,7 @@ export class CastManager extends EventEmitter {
                 return;
             }
 
-            if (this.devices.has(usn)) return;
+            if (deviceKey && this.devices.has(deviceKey)) return;
 
             // Skip if this location is already being processed or was already added
             if (this.pendingLocations.has(deviceLocation)) return;
@@ -1288,7 +1302,7 @@ export class CastManager extends EventEmitter {
             const friendlyName = deviceInfo.friendlyName || 'Unknown Device';
 
             const device: Device = {
-                id: usn,
+                id: deviceKey!,
                 name: friendlyName,
                 location: deviceLocation,
                 ip: rinfo.address,
@@ -1301,7 +1315,7 @@ export class CastManager extends EventEmitter {
                 protocol: 'dlna',
             };
 
-            this.devices.set(usn, device);
+            this.devices.set(deviceKey!, device);
             LogService.info('SSDP', `Device found: ${device.name} (${device.modelName || 'unknown model'}) at ${device.ip}`);
             this.emit('deviceAdded', device);
         } catch (err) {
