@@ -1811,7 +1811,7 @@ ${body}
 
         if (mimeType.includes('image')) {
             upnpClass = 'object.item.imageItem.photo';
-            protocolInfo = `http-get:*:${mimeType}:DLNA.ORG_PN=${mimeType.includes('jpeg') ? 'JPEG_SM' : 'PNG_LRG'};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000`;
+            protocolInfo = `http-get:*:${mimeType}:DLNA.ORG_PN=${mimeType.includes('jpeg') ? 'JPEG_LRG' : 'PNG_LRG'};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000`;
         } else if (mimeType.includes('video')) {
             upnpClass = 'object.item.videoItem';
             protocolInfo = `http-get:*:${mimeType}:DLNA.ORG_OP=01;DLNA.ORG_CI=0`;
