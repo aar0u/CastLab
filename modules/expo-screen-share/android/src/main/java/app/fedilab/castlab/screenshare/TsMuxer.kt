@@ -163,11 +163,11 @@ class TsMuxer {
     }
 
     private fun buildPes(nalData: ByteArray, ptsTs: Long): ByteArray {
-        // Prepend SPS/PPS before keyframes
+        // ExoPlayer waits for the delimiter to close an image
         val payload = if (isKeyFrame(nalData) && configData != null) {
-            configData!! + nalData
+            ACCESS_UNIT_DELIMITER + configData!! + nalData
         } else {
-            nalData
+            ACCESS_UNIT_DELIMITER + nalData
         }
 
         val pesLen = payload.size + 8 // 3 header extension bytes + 5 PTS bytes + payload
@@ -306,6 +306,7 @@ class TsMuxer {
         private const val VIDEO_PID = 0x100
         private const val PCR_FIELD_SIZE = 6
         private const val PCR_ADAPT_SIZE = 8
+        private val ACCESS_UNIT_DELIMITER = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x09, 0xF0.toByte())
         private const val PCR_LEAD_90KHZ = 18_000L
         private const val MAX_33_BITS = 0x1FFFFFFFFL
     }
