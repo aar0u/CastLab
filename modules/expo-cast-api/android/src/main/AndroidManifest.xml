@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <service android:name="app.fedilab.castlab.castapi.CastApiService" android:exported="true">
+      <intent-filter>
+        <action android:name="app.fedilab.castlab.api.ICastService"/>
+      </intent-filter>
+    </service>
+  </application>
+</manifest>

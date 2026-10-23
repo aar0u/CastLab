@@ -71,6 +71,12 @@ Key Features:
 &nbsp;&nbsp;
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/17.png" width="250"/>
 
+## Casting from another app
+
+CastLab exposes a bound AIDL service so another app can cast a media file and
+control playback without CastLab coming to the foreground. See
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
+
 ## Build the app
 
 ### System requirements:

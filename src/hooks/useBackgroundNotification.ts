@@ -8,6 +8,7 @@ import {initTranslate} from '../localization/translate';
 import {LogService} from '../services/LogService';
 import {nextAsset, previousAsset} from '../store/slice/castSlice';
 import * as MediaForeground from '../../modules/expo-media-foreground/src';
+import * as CastApi from '../../modules/expo-cast-api/src';
 import {ForegroundContent} from '../../modules/expo-media-foreground/src';
 
 /**
@@ -142,10 +143,10 @@ export const useBackgroundNotification = () => {
                     await castManager.pause();
                 } else if (action === 'stop') {
                     await castManager.stop();
-                } else if (action === 'next') {
-                    dispatch(nextAsset());
-                } else if (action === 'previous') {
-                    dispatch(previousAsset());
+                } else if (action === 'next' || action === 'previous') {
+                    if (CastApi.relayCommand(action) === 'not-owned') {
+                        dispatch(action === 'next' ? nextAsset() : previousAsset());
+                    }
                 } else if (action === 'seek') {
                     await castManager.seek(Math.round(positionMs / 1000));
                 }

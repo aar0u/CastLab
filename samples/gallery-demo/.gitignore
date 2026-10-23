@@ -1,0 +1,7 @@
+build/
+.gradle/
+local.properties
+.kotlin/
+gradle/wrapper/
+gradlew
+gradlew.bat

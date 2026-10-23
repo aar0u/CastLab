@@ -35,7 +35,7 @@ import {Asset as ExpoAsset} from 'expo-asset';
 import {useBackgroundNotification} from '../hooks/useBackgroundNotification';
 import {activateKeepAwakeAsync, deactivateKeepAwake} from "expo-keep-awake";
 import * as DocumentPicker from 'expo-document-picker';
-import castReducer, {addToAssets, setCurrentAsset} from "../store/slice/castSlice";
+import castReducer, {addToAssets, setAssets, setCurrentAsset} from "../store/slice/castSlice";
 import PlaylistsScreen, {PlaylistsScreenRef} from "../screens/PlaylistsScreen";
 import PlaylistEditScreen from "../screens/PlaylistEditScreen";
 import MediaSelectorScreen from "../screens/MediaSelectorScreen";
@@ -45,6 +45,7 @@ import ThemeCustomizerScreen from "./ThemeCustomizerScreen";
 import {CastUtils} from "../DLNACast/utils/CastUtils";
 import * as ScreenShare from '../../modules/expo-screen-share/src';
 import * as ShareIntent from '../../modules/expo-share-intent/src';
+import * as CastApi from '../../modules/expo-cast-api/src';
 import {SCREEN_SHARE_PORT} from "../constants/Values";
 
 const rootReducer = combineReducers({
@@ -92,7 +93,11 @@ interface SharedFile {
     uri: string;
     name: string;
     mimeType: string;
+    title?: string;
 }
+
+/** The staged copy is named for the filesystem, the title is for the viewer */
+type CastableAsset = Asset & { title?: string };
 
 /**
  * Picked and shared files reach the cast pipeline through one shape
@@ -115,6 +120,7 @@ const buildAssets = (files: SharedFile[]): Asset[] => files.map((file) => {
     return {
         id: `file-${Date.now()}-${file.name}`,
         filename,
+        title: file.title,
         uri: file.uri,
         mediaType,
         width: 0,
@@ -167,8 +173,11 @@ const MainContent: React.FC = () => {
     const {success} = useMigrations(db, migrations);
 
     // Cast management
-    const {castManager, devices, error, connectedDevice, isConnected} = useCastManager();
+    const {castManager, devices, error, connectedDevice, isConnected, playbackState, progress} = useCastManager();
     const prevConnectedDevice = useRef(connectedDevice);
+    const devicesRef = useRef(devices);
+    // Progress republishes the state many times a second
+    const lastStateLog = useRef("");
 
     // Server management
     const serverRef = useRef<StaticServer | null>(null);
@@ -279,7 +288,7 @@ const MainContent: React.FC = () => {
                                 .includes(asset.filename.split('.').pop()?.toLowerCase() || ''));
 
                         const metadata = {
-                            title: asset.filename,
+                            title: (asset as CastableAsset).title || asset.filename,
                             images: [{url: uri, width: asset.width, height: asset.height}],
                         };
 
@@ -496,6 +505,14 @@ const MainContent: React.FC = () => {
     /**
      * Offers the device picker when nothing is connected
      */
+    const castRequestedItems = useCallback((items: SharedFile[]) => {
+        const assets = buildAssets(items);
+        if (assets.length === 0) return;
+
+        dispatch(setAssets(assets));
+        dispatch(setCurrentAsset(assets[0]));
+    }, [dispatch]);
+
     const castSharedItems = useCallback((items: ShareIntent.SharedItem[]) => {
         // A shared link goes to the extractor
         const link = items.find(item => item.text)?.text;
@@ -513,7 +530,7 @@ const MainContent: React.FC = () => {
         dispatch(setCurrentAsset(assets[0]));
 
         if (!castManager.isConnected()) {
-            castManager.startSearch();
+            castManager.ensureSearch();
             setCastDialogVisible(true);
         }
     }, [dispatch, castManager]);
@@ -826,7 +843,7 @@ const MainContent: React.FC = () => {
         }
 
         tileRequestPending.current = true;
-        castManager.startSearch();
+        castManager.ensureSearch();
         setCastDialogVisible(true);
     }, [screenSharing, castManager, handleScreenSharePressed]);
 
@@ -866,13 +883,97 @@ const MainContent: React.FC = () => {
         return () => subscription.remove();
     }, [castSharedItems]);
 
+    // The bound service only knows what the app pushes to it
+    useEffect(() => {
+        if (isIOS) return;
+
+        const summary = `connected=${!!isConnected} device=${connectedDevice?.name || 'none'} ` +
+            `media=${cast?.currentAsset?.filename || 'none'}`;
+        if (summary !== lastStateLog.current) {
+            lastStateLog.current = summary;
+            LogService.info('CastApi', `State ${summary}`);
+        }
+        CastApi.publishState(!!isConnected, connectedDevice?.name || '', cast?.currentAsset?.filename || '', JSON.stringify({
+            connected: !!isConnected,
+            device: connectedDevice?.name || '',
+            media: cast?.currentAsset?.filename || '',
+            position: playbackState?.position ?? 0,
+            duration: playbackState?.duration ?? 0,
+            isPlaying: playbackState?.isPlaying ?? false,
+            volume: playbackState?.volume ?? 0,
+            muted: playbackState?.muted ?? false,
+            progress: progress ?? 0,
+        }));
+    }, [isConnected, connectedDevice?.name, playbackState, progress, cast?.currentAsset?.filename]);
+
+    useEffect(() => {
+        if (isIOS) return;
+
+        const castRequests = CastApi.addCastRequestListener(payload => castRequestedItems(payload.items));
+        const commands = CastApi.addCommandListener(async ({command, value}) => {
+            try {
+                switch (command) {
+                    case 'startDiscovery':
+                        await castManager.startSearch();
+                        break;
+                    case 'stopDiscovery':
+                        await castManager.stopSearch();
+                        break;
+                    case 'connect': {
+                        const device = devicesRef.current.find(item => item.id === value);
+                        if (device) await castManager.connect(device);
+                        break;
+                    }
+                    case 'play':
+                        await castManager.play();
+                        break;
+                    case 'pause':
+                        await castManager.pause();
+                        break;
+                    case 'seek':
+                        await castManager.seek(Number(value) || 0);
+                        break;
+                    case 'setVolume':
+                        await castManager.setVolume(Number(value) || 0);
+                        break;
+                    case 'mute':
+                        await castManager.mute(Boolean(value));
+                        break;
+                    case 'disconnect':
+                        await castManager.disconnect();
+                        break;
+                }
+            } catch (error) {
+                LogService.warn('Cast', `External ${command} failed: ${(error as Error).message}`);
+            }
+        });
+
+        return () => {
+            castRequests.remove();
+            commands.remove();
+        };
+    }, [castSharedItems, castRequestedItems, castManager]);
+
+    useEffect(() => {
+        if (isIOS) return;
+
+        devicesRef.current = devices;
+        LogService.info('CastApi', `Pushing ${devices.length} device(s) to callers: ` +
+            (devices.map(d => d.name).join(', ') || 'none'));
+        CastApi.publishDevices(JSON.stringify(devices.map(device => ({
+            id: device.id,
+            name: device.name,
+            protocol: device.protocol,
+        }))));
+    }, [devices]);
+
     // App initialization effect
     useEffect(() => {
         deleteFiles();
 
         // Start device discovery (except on iOS where we wait for user action)
         if (!isIOS) {
-            castManager.startSearch();
+            castManager.ensureSearch();
         }
 
         // Listen for system theme changes

@@ -45,8 +45,10 @@ class MediaForegroundService : Service() {
     private var artworkUri = ""
     private var artwork: Bitmap? = null
     private var loadedArtworkUri = ""
+    private var callerArtwork = ""
 
     private var mediaSession: MediaSession? = null
+    private var started = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -60,6 +62,7 @@ class MediaForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START, ACTION_UPDATE -> {
+                started = true
                 readExtras(intent)
                 try {
                     updateSession()
@@ -69,7 +72,20 @@ class MediaForegroundService : Service() {
                 postNotification()
                 loadArtworkIfNeeded()
             }
+            ACTION_SET_ARTWORK -> {
+                callerArtwork = intent.getStringExtra(EXTRA_ARTWORK_URI) ?: ""
+                artworkUri = callerArtwork
+                if (started) loadArtworkIfNeeded()
+            }
+            ACTION_SET_RETURN_INTENT -> {
+                @Suppress("DEPRECATION")
+                externalContentIntent = intent.getParcelableExtra(EXTRA_RETURN_INTENT)
+                if (started) postNotification()
+            }
             ACTION_STOP -> {
+                externalContentIntent = null
+                callerArtwork = ""
+                started = false
                 releaseSession()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -148,7 +164,8 @@ class MediaForegroundService : Service() {
         nextLabel = intent.getStringExtra(EXTRA_NEXT_LABEL) ?: nextLabel
         positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
-        artworkUri = intent.getStringExtra(EXTRA_ARTWORK_URI) ?: ""
+        val own = intent.getStringExtra(EXTRA_ARTWORK_URI) ?: ""
+        artworkUri = callerArtwork.ifEmpty { own }
         if (artworkUri.isEmpty()) {
             artwork = null
             loadedArtworkUri = ""
@@ -172,7 +189,16 @@ class MediaForegroundService : Service() {
      */
     private fun loadArtworkIfNeeded() {
         val uri = artworkUri
-        if (uri.isEmpty() || uri == loadedArtworkUri) return
+        if (uri.isEmpty()) {
+            if (artwork == null) return
+            artwork = null
+            loadedArtworkUri = ""
+            updateSession()
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification())
+            return
+        }
+        if (uri == loadedArtworkUri) return
         Thread {
             val bitmap = loadBitmap(uri)
             mainHandler.post {
@@ -280,6 +306,8 @@ class MediaForegroundService : Service() {
      * Reopens the app when the notification body is tapped.
      */
     private fun buildContentIntent(): PendingIntent? {
+        // An app casting through the AIDL service is reopened instead
+        externalContentIntent?.let { return it }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
         return PendingIntent.getActivity(this, REQ_CONTENT, launchIntent, pendingFlags())
     }
@@ -315,7 +343,12 @@ class MediaForegroundService : Service() {
         private const val REQ_PREV = 4
         private const val REQ_NEXT = 5
 
+        @Volatile
+        private var externalContentIntent: PendingIntent? = null
+
         const val ACTION_START = "app.fedilab.castlab.mediaforeground.START"
+        const val ACTION_SET_RETURN_INTENT = "app.fedilab.castlab.mediaforeground.SET_RETURN_INTENT"
+        const val ACTION_SET_ARTWORK = "app.fedilab.castlab.mediaforeground.SET_ARTWORK"
         const val ACTION_UPDATE = "app.fedilab.castlab.mediaforeground.UPDATE"
         const val ACTION_STOP = "app.fedilab.castlab.mediaforeground.STOP"
         const val ACTION_CONTROL_PLAY = "app.fedilab.castlab.mediaforeground.CONTROL_PLAY"
@@ -336,5 +369,6 @@ class MediaForegroundService : Service() {
         const val EXTRA_POSITION_MS = "positionMs"
         const val EXTRA_DURATION_MS = "durationMs"
         const val EXTRA_ARTWORK_URI = "artworkUri"
+        const val EXTRA_RETURN_INTENT = "returnIntent"
     }
 }

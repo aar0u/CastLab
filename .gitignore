@@ -36,5 +36,7 @@ yarn-error.*
 *.tsbuildinfo
 /android/
 /ios/
-/.idea/
+.idea/
 /modules/*/android/build/
+/castlab-client/build/
+/build-*.apk

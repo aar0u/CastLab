@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+version = '1.0.0'
+
+android {
+  namespace "app.fedilab.castlab.castapi"
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName '1.0.0'
+  }
+  buildFeatures {
+    aidl true
+  }
+  sourceSets {
+    main {
+      aidl.srcDirs += "${projectDir}/../../../api/aidl"
+    }
+  }
+}

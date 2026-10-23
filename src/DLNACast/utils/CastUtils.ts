@@ -17,6 +17,7 @@ export const SUPPORTED_MEDIA_EXTENSIONS: Record<string, string> = {
     'm4v': 'video/mp4',
     'mts': 'video/mp2t',
     // Streaming formats
+    'mpd': 'application/dash+xml',
     'm3u8': 'application/vnd.apple.mpegurl',
     'm3u': 'audio/mpegurl',
     // Audio formats

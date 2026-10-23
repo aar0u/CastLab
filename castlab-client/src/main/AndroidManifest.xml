@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- CastLab stays visible on Android 11 and later -->
+    <queries>
+        <package android:name="app.fedilab.castlab" />
+    </queries>
+
+</manifest>

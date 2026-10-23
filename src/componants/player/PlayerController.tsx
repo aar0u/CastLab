@@ -19,6 +19,7 @@ import {
 } from "../../store/slice/castSlice";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as CastApi from '../../../modules/expo-cast-api/src';
 
 interface PlayerControllerProps {
     visible: boolean;
@@ -155,6 +156,11 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
         isAdvancingRef.current = true;
 
         try {
+            // Skip when a bound app owns the session, it advances itself
+            if (CastApi.relayCommand('next') !== 'not-owned') {
+                return;
+            }
+
             // Load more assets if needed
             const isNearEnd = cast.currentIndex >= cast.assets.length - 2;
             if (isNearEnd && onLoadMoreAssets) {

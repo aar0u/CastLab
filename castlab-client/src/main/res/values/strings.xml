@@ -1,0 +1,8 @@
+<resources>
+    <string name="castlab_cast">Cast to a receiver</string>
+    <string name="castlab_pick">Cast to</string>
+    <string name="castlab_searching">Looking for receivers</string>
+    <string name="castlab_stop">Stop casting</string>
+    <string name="castlab_send">Cast this</string>
+    <string name="castlab_open_first">Open CastLab once, then try again</string>
+</resources>
