@@ -22,6 +22,7 @@ import * as Network from "expo-network";
 import {copyFile, downloadFile, exists} from "@dr.pogodin/react-native-fs";
 import {LogService} from "../services/LogService";
 import {WebrootService} from "../services/WebrootService";
+import {uprightJpeg} from "../services/JpegOrientation";
 import {useMigrations} from "drizzle-orm/expo-sqlite/migrator";
 import migrations from "../../drizzle/migrations";
 import * as SQLite from "expo-sqlite";
@@ -269,6 +270,9 @@ const MainContent: React.FC = () => {
                         LogService.error('Cast', `copyFile failed: ${msg} (uri=${asset.uri})`);
                         showErrorToast(i18n.t('failed_to_prepare_media_file'), msg);
                         return;
+                    }
+                    if (cleanExt === 'jpg' || cleanExt === 'jpeg') {
+                        await uprightJpeg(fileDir + "/" + serverFileName);
                     }
                 }
 
