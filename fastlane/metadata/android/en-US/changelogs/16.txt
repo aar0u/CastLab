@@ -1,0 +1,10 @@
+Added
+- Apps can send their media to receivers through CastLab
+- Russian translation
+
+Fixed
+- Screen sharing works on FCast receivers for Android TV and Fire TV
+- Portrait photos no longer show sideways on the TV
+- Receivers that went away leave the list
+- Pictures display on more DLNA TVs
+- A crash and lost receivers during discovery
