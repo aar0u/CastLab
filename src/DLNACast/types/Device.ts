@@ -22,6 +22,7 @@ export interface Device {
     mediaSupport?: MediaSupport;
     iconUrl?: string; // Single icon URL for display
     protocol: DeviceProtocol; // Protocol used by this device
+    manual?: boolean; // Added by hand
 }
 
 export interface DeviceCapabilities {

@@ -62,6 +62,7 @@ export class CastManager extends EventEmitter {
     private heartbeatInterval: NodeJS.Timeout | null = null; // Heartbeat to maintain the connection
     private searchRetryTimers: NodeJS.Timeout[] = []; // Timers for M-SEARCH retries
     private pendingLocations: Set<string> = new Set(); // Track locations being processed to avoid duplicates
+    private seen: Set<string> = new Set(); // Receivers met during the current search
     private fcastClient: FCastClient | null = null; // FCast protocol client
     private zeroconf: Zeroconf | null = null;
     private fcastReconnectAttempts = 0;
@@ -176,10 +177,31 @@ export class CastManager extends EventEmitter {
             port,
             services: {},
             protocol: 'fcast',
+            manual: true,
         };
         this.devices.set(device.id, device);
         LogService.info('FCast', `Manual device added: ${device.name} at ${ip}:${port}`);
         this.emit('deviceAdded', device);
+    }
+
+    /**
+     * Drops a receiver that stopped answering, the next search brings it back
+     */
+    private forgetDevice(device: Device, reason: string): void {
+        if (device.manual || !this.devices.has(device.id)) return;
+        this.devices.delete(device.id);
+        LogService.info('Discovery', `Dropped ${device.name}, ${reason}`);
+        this.emit('deviceRemoved', device);
+    }
+
+    /**
+     * A full search that did not meet a receiver means it is gone
+     */
+    private pruneUnseen(): void {
+        for (const device of Array.from(this.devices.values())) {
+            if (device.protocol === 'external-display' || device.id === this.currentDevice?.id) continue;
+            if (!this.seen.has(device.id)) this.forgetDevice(device, 'not found by the search');
+        }
     }
 
     /**
@@ -235,6 +257,7 @@ export class CastManager extends EventEmitter {
         this.emit('searchStarted');
         this.searching = true;
         this.pendingLocations.clear();
+        this.seen.clear();
 
         // Resolve WiFi IP for multicast interface binding
         let localIp: string | undefined;
@@ -313,7 +336,10 @@ export class CastManager extends EventEmitter {
         this.startFCastDiscovery();
 
         // Stop after duration
-        this.timeout = setTimeout(() => this.stopSearch(), duration);
+        this.timeout = setTimeout(() => {
+            this.pruneUnseen();
+            this.stopSearch();
+        }, duration);
     }
 
     /**
@@ -421,6 +447,7 @@ export class CastManager extends EventEmitter {
                 // DLNA connection
                 const isReachable = await this.checkDeviceReachability(device);
                 if (!isReachable) {
+                    this.forgetDevice(device, 'unreachable');
                     this.emit('error', this.i18n.t('error.deviceUnreachable'));
                     return;
                 }
@@ -432,6 +459,7 @@ export class CastManager extends EventEmitter {
                     LogService.warn('Cast', `Media support detection failed: ${err.message}`));
             }
         } catch (err) {
+            this.forgetDevice(device, (err as Error).message);
             this.emit('error', this.i18n.t('error.connect', {message: (err as Error).message}));
         }
     }
@@ -931,6 +959,7 @@ export class CastManager extends EventEmitter {
                 const port = service.port || FCAST_PORT;
                 const name = service.name || `FCast (${ip})`;
                 const deviceId = `fcast-${ip}:${port}`;
+                this.seen.add(deviceId);
 
                 if (!this.devices.has(deviceId)) {
                     const device: Device = {
@@ -945,6 +974,14 @@ export class CastManager extends EventEmitter {
                     this.devices.set(deviceId, device);
                     LogService.info('FCast', `Discovered via mDNS: ${name} at ${ip}:${port}`);
                     this.emit('deviceAdded', device);
+                }
+            });
+
+            this.zeroconf.on('remove', (name: string) => {
+                for (const device of this.devices.values()) {
+                    if (device.protocol === 'fcast' && device.name === name) {
+                        this.forgetDevice(device, 'left the network');
+                    }
                 }
             });
 
@@ -976,6 +1013,7 @@ export class CastManager extends EventEmitter {
 
         if (this.fcastReconnectAttempts > CastManager.FCAST_MAX_RECONNECT) {
             LogService.warn('FCast', `Reconnect failed after ${CastManager.FCAST_MAX_RECONNECT} attempts, giving up`);
+            this.forgetDevice(device, 'gone during the session');
             this.currentDevice = null;
             this.fcastReconnectAttempts = 0;
             this.cancelFCastReconnect();
@@ -1245,6 +1283,7 @@ export class CastManager extends EventEmitter {
                 return;
             }
 
+            if (deviceKey) this.seen.add(deviceKey);
             if (deviceKey && this.devices.has(deviceKey)) return;
 
             // Skip if this location is already being processed or was already added
