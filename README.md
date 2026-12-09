@@ -1,5 +1,7 @@
 # CastLab
 
+This GitHub copy tracks the original Codeberg project. See [FORK.md](FORK.md) for upstream synchronization.
+
 CastLab: Cast your gallery media to DLNA/UPnP devices with playlist support and video extraction
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0)

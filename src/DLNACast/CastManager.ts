@@ -57,6 +57,7 @@ export class CastManager extends EventEmitter {
     private sessionListener: any = null; // Session listener subscription
     private mediaListener: any = null; // Media listener subscription
     private xmlParser = new XMLParser();
+    private soapParser = new XMLParser({removeNSPrefix: true});
     private soapCache = new Map<string, CacheEntry>(); // SOAP response cache
     private currentPollInterval = CastConfig.DEFAULT_POLL_INTERVAL;
     private heartbeatInterval: NodeJS.Timeout | null = null; // Heartbeat to maintain the connection
@@ -645,7 +646,7 @@ export class CastManager extends EventEmitter {
         try {
             // Don't cache media info during polling
             const mediaInfo = await this.dlnaSoapAction('urn:schemas-upnp-org:service:AVTransport:1', 'GetMediaInfo', `<InstanceID>0</InstanceID>`, false);
-            return this.timeToSeconds(mediaInfo['u:GetMediaInfoResponse'].MediaDuration || '00:00:00');
+            return this.timeToSeconds(mediaInfo.GetMediaInfoResponse.MediaDuration || '00:00:00');
         } catch (err) {
             this.emit('error', this.i18n.t('error.duration', {message: (err as Error).message}));
             return 0;
@@ -1171,13 +1172,13 @@ export class CastManager extends EventEmitter {
 
                             const xml = await response.text();
 
-                            const parsed = this.xmlParser.parse(xml);
+                            const parsed = this.soapParser.parse(xml);
 
-                            if (!parsed?.['s:Envelope']?.['s:Body']) {
+                            if (!parsed?.Envelope?.Body) {
                                 throw new Error('Invalid SOAP response structure');
                             }
 
-                            const result = parsed['s:Envelope']['s:Body'];
+                            const result = parsed.Envelope.Body;
 
                             if (!completed) {
                                 completed = true;
@@ -1438,7 +1439,7 @@ export class CastManager extends EventEmitter {
         let support: MediaSupport | null = null;
         try {
             const response = await this.dlnaSoapAction(service, 'GetProtocolInfo', '', true);
-            const sink = response?.['u:GetProtocolInfoResponse']?.Sink;
+            const sink = response?.GetProtocolInfoResponse?.Sink;
             support = this.parseSinkFormats(typeof sink === 'string' ? sink : '');
         } catch (err) {
             LogService.warn('Cast', `GetProtocolInfo failed on ${device.name}: ${(err as Error).message}`);
@@ -1541,7 +1542,7 @@ ${body}
         try {
             const info = await this.dlnaSoapAction(
                 'urn:schemas-upnp-org:service:AVTransport:1', 'GetTransportInfo', `<InstanceID>0</InstanceID>`, false);
-            const state = info?.['u:GetTransportInfoResponse']?.CurrentTransportState;
+            const state = info?.GetTransportInfoResponse?.CurrentTransportState;
             if (state === 'PLAYING') return;
             LogService.info('Cast', `Renderer sat in ${state}, sending Play again`);
             await this.dlnaPlay();
@@ -1632,11 +1633,11 @@ ${body}
                 this.dlnaSoapAction('urn:schemas-upnp-org:service:AVTransport:1', 'GetMediaInfo', `<InstanceID>0</InstanceID>`, true)
             ]);
 
-            const position = this.timeToSeconds(posInfo['u:GetPositionInfoResponse']?.RelTime || '00:00:00');
-            const duration = this.timeToSeconds(mediaInfo['u:GetMediaInfoResponse']?.MediaDuration || '00:00:00');
-            const isPlaying = transInfo['u:GetTransportInfoResponse']?.CurrentTransportState === 'PLAYING';
+            const position = this.timeToSeconds(posInfo.GetPositionInfoResponse?.RelTime || '00:00:00');
+            const duration = this.timeToSeconds(mediaInfo.GetMediaInfoResponse?.MediaDuration || '00:00:00');
+            const isPlaying = transInfo.GetTransportInfoResponse?.CurrentTransportState === 'PLAYING';
 
-            const rawVolume = volInfo['u:GetVolumeResponse']?.CurrentVolume;
+            const rawVolume = volInfo.GetVolumeResponse?.CurrentVolume;
             const volume = (rawVolume !== undefined && rawVolume !== null) ? parseInt(rawVolume, 10) / 100 : 0.5;
 
             // Handle mute state more carefully
@@ -1645,7 +1646,7 @@ ${body}
 
             try {
                 // Try to get mute status from the device
-                const muteValue = muteInfo['u:GetMuteResponse']?.CurrentMute;
+                const muteValue = muteInfo.GetMuteResponse?.CurrentMute;
                 if (muteValue !== undefined && muteValue !== null) {
                     muted = muteValue === '1' || muteValue === 1 || muteValue === true;
                 } else {
