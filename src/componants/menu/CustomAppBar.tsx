@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {useContext, useState} from 'react';
-import {Appbar, Menu} from 'react-native-paper';
+import {Appbar, Button, Menu} from 'react-native-paper';
 import {Platform, StyleSheet} from "react-native";
 import {initTranslate} from "../../localization/translate";
 import {getHeaderTitle} from '@react-navigation/elements';
@@ -185,7 +185,13 @@ const CustomAppBar: React.FC<NativeStackHeaderProps & CustomAppBarProps> = ({
 
             {/* Only show cast button if not in hidden screens */}
             {!hideCastAndMenu && (
-                <Appbar.Action icon={castIcon} onPress={onButtonCastPressed}/>
+                <Button
+                    icon={castIcon}
+                    compact
+                    onPress={onButtonCastPressed}
+                >
+                    {i18n.t(isConnected && castManager.isConnected() ? 'disconnect' : 'cast')}
+                </Button>
             )}
 
             {/* Only show menu if not in hidden screens */}

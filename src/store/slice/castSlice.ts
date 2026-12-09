@@ -33,6 +33,15 @@ export const castSlice = createSlice({
     name: "cast",
     initialState,
     reducers: {
+        startAlbum(state, action: PayloadAction<{assets: Asset[]; selectedId: string}>) {
+            const index = action.payload.assets.findIndex(asset => asset.id === action.payload.selectedId);
+            if (index < 0) return;
+            state.assets = action.payload.assets;
+            state.currentIndex = index;
+            state.currentAsset = action.payload.assets[index];
+            state.currentPlaylist = null;
+            state.isPlaylistMode = false;
+        },
         /**
          * Set the current playing asset and update the current index
          */
@@ -237,6 +246,7 @@ export const castSlice = createSlice({
 });
 
 export const {
+    startAlbum,
     setCurrentAsset,
     setAssets,
     addToAssets,

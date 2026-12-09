@@ -1,20 +1,23 @@
 import {initTranslate} from "../localization/translate";
 import {ActivityIndicator, Button, IconButton, Menu, ProgressBar, Text} from 'react-native-paper';
-import React, {forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useState} from "react";
+import React, {forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState} from "react";
 import {ThemeContext} from "../contexts/theme-context";
-import {useDispatch} from "react-redux";
+import {useDispatch, useSelector, useStore} from "react-redux";
 import {FlatList, StyleSheet, View} from "react-native";
 import * as MediaLibrary from "expo-media-library";
 import {Asset, AssetsOptions, PagedInfo, SortBy, SortByValue} from "expo-media-library";
-import {RootStackParamList} from "./Main";
+import {IRootState, RootStackParamList} from "./Main";
 import {NativeStackScreenProps} from "@react-navigation/native-stack";
 import AssetItem from "../componants/items/AssetItem";
-import {addToAssets, setAssets, setCurrentAsset} from "../store/slice/castSlice";
+import {startAlbum} from "../store/slice/castSlice";
 import {DatePickerModal} from 'react-native-paper-dates';
 import {useScrollDirection} from "../hooks/useScrollDirection";
 
 import {CastUtils} from "../DLNACast/utils/CastUtils";
 import {useCastManager} from "../contexts/castManager-context";
+import Toast from "react-native-toast-message";
+import {useIsFocused} from "@react-navigation/native";
+import {loadAlbumQueue} from "../DLNACast/utils/albumQueue";
 
 /**
  * Filters out non-castable media (files indexed by Android but not supported for DLNA/FCast casting)
@@ -55,11 +58,12 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
     const [albumReady, setAlbumReady] = useState(false);
     const [loadMoreData, setLoadMoreData] = useState(false);
     const dispatch = useDispatch()
+    const store = useStore<IRootState>();
     const {theme} = useContext(ThemeContext);
 
     // Media filtering and sorting state
     // All media types for unfiltered view
-    const {connectedDevice} = useCastManager();
+    const {connectedDevice, castManager} = useCastManager();
     const mediaSupport = CastUtils.mediaSupportOf(connectedDevice);
     const allMediaTypes: MediaLibrary.MediaTypeValue[] = [
         ...(mediaSupport.image ? [MediaLibrary.MediaType.photo] : []),
@@ -93,6 +97,10 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
     const [asset, setAsset] = useState<Asset[]>([]);
     const [endCursor, setEndCursor] = useState<string>();
     const [hasMore, setHasMore] = useState(true);
+    const [preparingQueue, setPreparingQueue] = useState(false);
+    const queueRequest = useRef(0);
+    const isFocused = useIsFocused();
+    const currentAssetId = useSelector((state: IRootState) => state.cast.currentAsset?.id);
 
     // UI state for menus and filters
     const [typeIcon, setTypeIcon] = useState<string>("select-all");
@@ -134,9 +142,6 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
                 const newAssets = [...asset, ...filteredNew];
                 setAsset(newAssets);
 
-                // Update the Redux store with the complete asset list for autoplay
-                dispatch(setAssets(newAssets));
-
                 setEndCursor(assetsPhoto.endCursor);
                 setHasMore(assetsPhoto.hasNextPage);
 
@@ -149,7 +154,7 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
         } finally {
             setLoadMoreData(false);
         }
-    }, [loadMoreData, hasMore, endCursor, asset, dispatch]);
+    }, [loadMoreData, hasMore, endCursor, asset]);
 
     // Expose loadMoreAssets method via ref for autoplay
     useImperativeHandle(ref, () => ({
@@ -239,12 +244,14 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
             setHasMore(assetsPhoto.hasNextPage);
             setAlbumReady(true);
 
-            // Update Redux store with initial assets for autoplay
-            dispatch(setAssets(filtered));
-
             resetScroll();
         })();
-    }, [buildAssetsOptions, resetScroll, dispatch]);
+    }, [buildAssetsOptions, resetScroll]);
+
+    useEffect(() => {
+        setPreparingQueue(false);
+        return () => { queueRequest.current++; };
+    }, [buildAssetsOptions, sortFilename, isFocused]);
 
     /**
      * Load more media assets when user reaches end of list (manual scrolling)
@@ -261,21 +268,37 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
      * Handle asset selection for casting
      */
     const assetPressed = useCallback(async (selectedAsset: Asset) => {
-
-        // Set the current asset for casting
-        dispatch(setCurrentAsset(selectedAsset));
-        dispatch(addToAssets(selectedAsset));
-
-        // Ensure we have a good buffer of assets loaded for autoplay
-        if (asset.length < 30 && hasMore && !loadMoreData) {
-            try {
-                await loadMoreAssets();
-            } catch (error) {
-                console.warn('AlbumScreen: Failed to preload assets:', error);
-                // Don't block the casting if preloading fails
-            }
+        if (!castManager.isConnected()) {
+            Toast.show({type: 'info', text1: i18n.t('connect_before_casting')});
+            return;
         }
-    }, [dispatch, asset.length, hasMore, loadMoreData, loadMoreAssets]);
+
+        const request = ++queueRequest.current;
+        const previousQueue = store.getState().cast;
+        const isCurrent = () => {
+            const current = store.getState().cast;
+            return queueRequest.current === request && castManager.isConnected() &&
+                current.assets === previousQueue.assets && current.currentAsset === previousQueue.currentAsset;
+        };
+        setPreparingQueue(true);
+        if (hasMore) Toast.show({type: 'info', text1: i18n.t('preparing_album_queue')});
+        try {
+            const assets = await loadAlbumQueue(
+                asset, endCursor, hasMore,
+                async cursor => {
+                    const page = await MediaLibrary.getAssetsAsync(buildAssetsOptions(cursor));
+                    return {...page, assets: filterFakeMedia(page.assets)};
+                },
+                sortFilename, isCurrent,
+            );
+            if (assets) dispatch(startAlbum({assets, selectedId: selectedAsset.id}));
+        } catch (error) {
+            console.error('AlbumScreen: Failed to prepare album queue:', error);
+            if (isCurrent()) Toast.show({type: 'error', text1: i18n.t('album_queue_failed')});
+        } finally {
+            if (queueRequest.current === request) setPreparingQueue(false);
+        }
+    }, [castManager, dispatch, store, asset, endCursor, hasMore, buildAssetsOptions, sortFilename, i18n]);
 
     /**
      * Handle date range selection from date picker
@@ -515,13 +538,18 @@ const AlbumScreen = forwardRef<AlbumScreenRef, AlbumProps>(({route, playerHeight
                         {i18n.t('loading')}...
                     </Text>
                 )}
+                {preparingQueue && (
+                    <Text variant="bodySmall" style={[styles.loadingText, {color: theme.colors.primary}]}>
+                        {i18n.t('preparing_album_queue')}
+                    </Text>
+                )}
             </View>
 
             {/* Asset list with dynamic padding for PlayerController */}
             <FlatList
                 data={sortedAssets}
                 renderItem={({item}) => (
-                    <AssetItem asset={item} onPressed={assetPressed.bind(this, item)}/>
+                    <AssetItem asset={item} selected={item.id === currentAssetId} onPressed={assetPressed.bind(this, item)}/>
                 )}
                 style={styles.flastList}
                 onEndReachedThreshold={0.3} // Load more when 30% from bottom

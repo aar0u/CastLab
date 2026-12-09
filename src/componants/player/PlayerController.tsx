@@ -1,8 +1,8 @@
 import * as React from 'react';
 import {useCallback, useContext, useEffect, useRef, useState} from 'react';
-import {Button, Card, Dialog, IconButton, Portal, Switch, Text} from 'react-native-paper';
+import {Button, Card, Dialog, Icon, IconButton, Portal, Switch, Text} from 'react-native-paper';
 import {initTranslate} from "../../localization/translate";
-import {Animated, Image, StyleSheet, TouchableOpacity, View} from "react-native";
+import {Animated, Image, Pressable, StyleSheet, TouchableOpacity, View} from "react-native";
 import {ThemeContext} from "../../contexts/theme-context";
 import {useDispatch, useSelector} from "react-redux";
 import {IRootState} from "../../screens/Main";
@@ -32,6 +32,37 @@ interface PlayerControllerProps {
 
 // Constants for AsyncStorage
 const AUTOPLAY_SETTINGS_KEY = 'autoplay_settings';
+
+const PlayerAction: React.FC<{
+    icon: string;
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    color: string;
+    backgroundColor: string;
+}> = ({icon, label, onPress, disabled, color, backgroundColor}) => (
+    <Pressable
+        style={actionStyles.action}
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{disabled: !!disabled}}
+    >
+        <View style={[actionStyles.icon, {backgroundColor, opacity: disabled ? 0.45 : 1}]}>
+            <Icon source={icon} size={24} color={color}/>
+        </View>
+        <Text style={[actionStyles.label, {color, opacity: disabled ? 0.45 : 1}]} numberOfLines={2}>
+            {label}
+        </Text>
+    </Pressable>
+);
+
+const actionStyles = StyleSheet.create({
+    action: {flex: 1, minWidth: 0, alignItems: 'center', paddingVertical: 4},
+    icon: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
+    label: {fontSize: 10, textAlign: 'center', marginTop: 4},
+});
 
 const PlayerController: React.FC<PlayerControllerProps> = ({
                                                                visible,
@@ -678,7 +709,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                         >
                                             {asset?.filename || connectedDevice?.name || 'No Device'}
                                         </Text>
-                                        {cast.autoplay.enabled && (
+                                        {cast.autoplay.enabled && (isImageMedia() || cast.autoplay.onMediaEnd) && (
                                             <Text variant="bodySmall"
                                                   style={[styles.autoplayIndicator, {color: theme.colors.primary}]}>
                                                 {isImageMedia() ? `${i18n.t('autoplay')} ${cast.autoplay.delaySeconds}s` : i18n.t('autoplay_indication')}
@@ -742,7 +773,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                 <View style={styles.title}>
                                     <Text style={styles.titleTop}>{connectedDevice.name}</Text>
                                     {asset?.filename && (
-                                        <Text style={styles.titleBottom}>{asset.filename}</Text>
+                                        <Text style={styles.titleBottom} numberOfLines={2} ellipsizeMode="middle">{asset.filename}</Text>
                                     )}
                                     {cast.assets.length > 1 && (
                                         <Text style={[styles.playlistInfo, {color: theme.colors.onSurfaceVariant}]}>
@@ -774,22 +805,22 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                 {/* Show navigation/action buttons even if single asset for autoplay/stop */}
                                 <View style={styles.navigationContainer}>
                                     {cast.assets.length > 1 && (
-                                        <IconButton
+                                        <PlayerAction
                                             icon="skip-previous"
-                                            size={32}
+                                            label={i18n.t('previous')}
                                             disabled={cast.currentIndex <= 0}
                                             onPress={handlePrevious}
-                                            style={styles.navButton}
-                                            iconColor={cast.currentIndex <= 0 ? theme.colors.outline : theme.colors.onSurface}
+                                            backgroundColor={theme.colors.surfaceVariant}
+                                            color={theme.colors.onSurface}
                                         />
                                     )}
                                     {/* Autoplay button */}
-                                    <IconButton
-                                        icon={cast.autoplay.enabled ? "play-circle" : "play-circle-outline"}
-                                        size={32}
+                                    <PlayerAction
+                                        icon="playlist-play"
+                                        label={i18n.t(cast.autoplay.enabled ? 'autoplay_on' : 'autoplay_off')}
                                         onPress={() => setAutoplayMenuVisible(true)}
-                                        iconColor={cast.autoplay.enabled ? theme.colors.primary : theme.colors.onSurface}
-                                        style={styles.navButton}
+                                        color={cast.autoplay.enabled ? theme.colors.primary : theme.colors.onSurface}
+                                        backgroundColor={cast.autoplay.enabled ? theme.colors.primaryContainer : theme.colors.surfaceVariant}
                                     />
                                     {/* Autoplay Dialog */}
                                     <Portal>
@@ -801,7 +832,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             <Dialog.Content>
                                                 <View style={styles.autoplayDialogContent}>
                                                     <View style={styles.autoplayMenuRow}>
-                                                        <Text variant="bodyMedium">{i18n.t('autoplay')}</Text>
+                                                        <Text variant="bodyMedium" style={styles.autoplayRowLabel}>{i18n.t('autoplay')}</Text>
                                                         <Switch
                                                             value={cast.autoplay.enabled}
                                                             onValueChange={handleAutoplayEnabledChange}
@@ -811,8 +842,9 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                                     {cast.autoplay.enabled ? (
                                                         <>
                                                             <View style={styles.autoplayMenuRow}>
-                                                                <Text
-                                                                    variant="bodySmall">{i18n.t('autoplay_indication')}</Text>
+                                                                <Text variant="bodySmall" style={styles.autoplayRowLabel}>
+                                                                    {i18n.t('autoplay_indication')}
+                                                                </Text>
                                                                 <Switch
                                                                     value={cast.autoplay.onMediaEnd}
                                                                     onValueChange={handleAutoplayOnMediaEndChange}
@@ -821,7 +853,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
 
                                                             <View style={styles.autoplayDelaySection}>
                                                                 <Text variant="bodySmall">
-                                                                    {i18n.t('pictures')} {i18n.t('duration')}: {cast.autoplay.delaySeconds}s
+                                                                    {i18n.t('autoplay_photo_duration')}: {cast.autoplay.delaySeconds}s
                                                                 </Text>
                                                                 <Slider
                                                                     style={styles.delaySlider}
@@ -857,23 +889,23 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             </Dialog.Actions>
                                         </Dialog>
                                     </Portal>
-                                    <IconButton
+                                    <PlayerAction
                                         icon="stop"
-                                        size={32}
+                                        label={i18n.t('stop')}
                                         onPress={handleStop}
                                         disabled={isLoading}
-                                        style={[styles.navButton, styles.stopButton]}
-                                        iconColor={theme.colors.error}
+                                        backgroundColor={theme.colors.errorContainer}
+                                        color={theme.colors.error}
                                     />
 
                                     {cast.assets.length > 1 && (
-                                        <IconButton
+                                        <PlayerAction
                                             icon="skip-next"
-                                            size={32}
+                                            label={i18n.t('next')}
                                             disabled={cast.currentIndex >= cast.assets.length - 1}
                                             onPress={handleNext}
-                                            style={styles.navButton}
-                                            iconColor={cast.currentIndex >= cast.assets.length - 1 ? theme.colors.outline : theme.colors.onSurface}
+                                            backgroundColor={theme.colors.surfaceVariant}
+                                            color={theme.colors.onSurface}
                                         />
                                     )}
                                 </View>
@@ -886,7 +918,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                                     {formatTime(getSliderValue())}
                                                 </Text>
                                                 <Text style={styles.timeText}>
-                                                    {formatTime(playbackState?.duration || 0)}
+                                                    {(playbackState?.duration ?? 0) > 0 ? formatTime(playbackState!.duration) : '--:--'}
                                                 </Text>
                                             </View>
 
@@ -906,40 +938,45 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                         </View>
 
                                         <View style={styles.controlButtonsContainer}>
-                                            <IconButton
+                                            <PlayerAction
                                                 icon="skip-backward"
-                                                size={28}
+                                                label={i18n.t('seek_start')}
                                                 disabled={isLoading || !castManager.canSeek()}
                                                 onPress={() => handleSeekTo(0)}
-                                                style={styles.controlButton}
+                                                color={theme.colors.onSurface}
+                                                backgroundColor="transparent"
                                             />
-                                            <IconButton
+                                            <PlayerAction
                                                 icon="rewind-10"
-                                                size={28}
+                                                label={i18n.t('seek_back_10')}
                                                 disabled={isLoading || !castManager.canSeek()}
                                                 onPress={() => handleSeekAdd(-10)}
-                                                style={styles.controlButton}
+                                                color={theme.colors.onSurface}
+                                                backgroundColor="transparent"
                                             />
-                                            <IconButton
+                                            <PlayerAction
                                                 icon={isLoading ? "loading" : playIcon}
-                                                size={48}
+                                                label={i18n.t(playbackState?.isPlaying ? 'pause' : 'play')}
                                                 disabled={isLoading}
                                                 onPress={handlePlayPause}
-                                                style={[styles.controlButton, styles.playButton]}
+                                                color={theme.colors.onPrimaryContainer}
+                                                backgroundColor={theme.colors.primaryContainer}
                                             />
-                                            <IconButton
+                                            <PlayerAction
                                                 icon="fast-forward-10"
-                                                size={28}
+                                                label={i18n.t('seek_forward_10')}
                                                 disabled={isLoading || !castManager.canSeek()}
                                                 onPress={() => handleSeekAdd(10)}
-                                                style={styles.controlButton}
+                                                color={theme.colors.onSurface}
+                                                backgroundColor="transparent"
                                             />
-                                            <IconButton
+                                            <PlayerAction
                                                 icon="fast-forward-30"
-                                                size={28}
+                                                label={i18n.t('seek_forward_30')}
                                                 disabled={isLoading || !castManager.canSeek()}
                                                 onPress={() => handleSeekAdd(30)}
-                                                style={styles.controlButton}
+                                                color={theme.colors.onSurface}
+                                                backgroundColor="transparent"
                                             />
                                         </View>
                                     </>
@@ -1123,10 +1160,6 @@ const useStyles = (theme: any) => StyleSheet.create({
         margin: 0,
         marginRight: 4,
     },
-    stopButton: {
-        backgroundColor: theme.colors.errorContainer,
-        margin: 0,
-    },
     autoplayMenu: {
         maxHeight: 400,
         marginBottom: 8,
@@ -1141,6 +1174,11 @@ const useStyles = (theme: any) => StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         marginBottom: 12,
+    },
+    autoplayRowLabel: {
+        flex: 1,
+        minWidth: 0,
+        marginRight: 12,
     },
     autoplayDelaySection: {
         marginTop: 8,
@@ -1165,10 +1203,7 @@ const useStyles = (theme: any) => StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 16,
-        gap: 20,
-    },
-    navButton: {
-        backgroundColor: theme.colors.surfaceVariant,
+        gap: 4,
     },
     progressSection: {
         marginBottom: 16,
@@ -1192,12 +1227,6 @@ const useStyles = (theme: any) => StyleSheet.create({
         alignItems: "center",
         justifyContent: "space-around",
         marginVertical: 8,
-    },
-    controlButton: {
-        margin: 4,
-    },
-    playButton: {
-        backgroundColor: theme.colors.primaryContainer,
     },
     statusContainer: {
         marginTop: 8,

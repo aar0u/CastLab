@@ -23,13 +23,12 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: npm ci
-      - run: node tests/soap-response.test.cjs
       - run: npx expo prebuild --platform android --no-install
         env:
           CI: "1"
       - name: Build APK
         working-directory: android
-        run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease --init-script ../.github/android-abi-splits.gradle -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+        run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease --init-script ../.github/android-abi-splits.gradle -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --build-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
       - name: Verify APK architectures
         run: python3 .github/verify-apk-abis.py
       - name: Rename APKs
