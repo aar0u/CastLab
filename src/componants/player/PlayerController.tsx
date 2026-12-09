@@ -678,7 +678,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                         >
                                             {asset?.filename || connectedDevice?.name || 'No Device'}
                                         </Text>
-                                        {cast.autoplay.enabled && (
+                                        {cast.autoplay.enabled && (isImageMedia() || cast.autoplay.onMediaEnd) && (
                                             <Text variant="bodySmall"
                                                   style={[styles.autoplayIndicator, {color: theme.colors.primary}]}>
                                                 {isImageMedia() ? `${i18n.t('autoplay')} ${cast.autoplay.delaySeconds}s` : i18n.t('autoplay_indication')}
@@ -783,14 +783,6 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             iconColor={cast.currentIndex <= 0 ? theme.colors.outline : theme.colors.onSurface}
                                         />
                                     )}
-                                    {/* Autoplay button */}
-                                    <IconButton
-                                        icon={cast.autoplay.enabled ? "play-circle" : "play-circle-outline"}
-                                        size={32}
-                                        onPress={() => setAutoplayMenuVisible(true)}
-                                        iconColor={cast.autoplay.enabled ? theme.colors.primary : theme.colors.onSurface}
-                                        style={styles.navButton}
-                                    />
                                     {/* Autoplay Dialog */}
                                     <Portal>
                                         <Dialog
@@ -800,6 +792,9 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             <Dialog.Title>{i18n.t('autoplay')}</Dialog.Title>
                                             <Dialog.Content>
                                                 <View style={styles.autoplayDialogContent}>
+                                                    <Text variant="bodySmall" style={styles.autoplayDescription}>
+                                                        {i18n.t('autoplay_description')}
+                                                    </Text>
                                                     <View style={styles.autoplayMenuRow}>
                                                         <Text variant="bodyMedium">{i18n.t('autoplay')}</Text>
                                                         <Switch
@@ -811,8 +806,9 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                                     {cast.autoplay.enabled ? (
                                                         <>
                                                             <View style={styles.autoplayMenuRow}>
-                                                                <Text
-                                                                    variant="bodySmall">{i18n.t('autoplay_indication')}</Text>
+                                                                <Text variant="bodyMedium" style={styles.autoplayRowLabel}>
+                                                                    {i18n.t('autoplay_indication')}
+                                                                </Text>
                                                                 <Switch
                                                                     value={cast.autoplay.onMediaEnd}
                                                                     onValueChange={handleAutoplayOnMediaEndChange}
@@ -821,7 +817,7 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
 
                                                             <View style={styles.autoplayDelaySection}>
                                                                 <Text variant="bodySmall">
-                                                                    {i18n.t('pictures')} {i18n.t('duration')}: {cast.autoplay.delaySeconds}s
+                                                                    {i18n.t('autoplay_photo_duration')}: {cast.autoplay.delaySeconds}s
                                                                 </Text>
                                                                 <Slider
                                                                     style={styles.delaySlider}
@@ -857,14 +853,17 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             </Dialog.Actions>
                                         </Dialog>
                                     </Portal>
-                                    <IconButton
+                                    <Button
                                         icon="stop"
-                                        size={32}
+                                        mode="contained-tonal"
                                         onPress={handleStop}
                                         disabled={isLoading}
-                                        style={[styles.navButton, styles.stopButton]}
-                                        iconColor={theme.colors.error}
-                                    />
+                                        style={styles.stopButton}
+                                        textColor={theme.colors.error}
+                                        compact
+                                    >
+                                        {i18n.t('stop_playback')}
+                                    </Button>
 
                                     {cast.assets.length > 1 && (
                                         <IconButton
@@ -876,6 +875,32 @@ const PlayerController: React.FC<PlayerControllerProps> = ({
                                             iconColor={cast.currentIndex >= cast.assets.length - 1 ? theme.colors.outline : theme.colors.onSurface}
                                         />
                                     )}
+                                </View>
+
+                                <View style={styles.autoplayControl}>
+                                    <TouchableOpacity
+                                        style={styles.autoplayControlLabel}
+                                        onPress={handleMenuOpen}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={i18n.t('autoplay_settings')}
+                                    >
+                                        <Text variant="bodyMedium">{i18n.t('autoplay')}</Text>
+                                        <Text variant="bodySmall" style={styles.autoplayControlState}>
+                                            {i18n.t(cast.autoplay.enabled ? 'autoplay_on' : 'autoplay_off')}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <Switch
+                                        value={cast.autoplay.enabled}
+                                        onValueChange={handleAutoplayEnabledChange}
+                                        accessibilityLabel={i18n.t('autoplay')}
+                                    />
+                                    <IconButton
+                                        icon="cog-outline"
+                                        size={22}
+                                        onPress={handleMenuOpen}
+                                        accessibilityLabel={i18n.t('autoplay_settings')}
+                                        iconColor={theme.colors.onSurfaceVariant}
+                                    />
                                 </View>
 
                                 {!isImageMedia() && !castManager.isLive() && (
@@ -1141,6 +1166,30 @@ const useStyles = (theme: any) => StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         marginBottom: 12,
+    },
+    autoplayRowLabel: {
+        flex: 1,
+        marginRight: 12,
+    },
+    autoplayDescription: {
+        color: theme.colors.onSurfaceVariant,
+        marginBottom: 16,
+    },
+    autoplayControl: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: theme.colors.outlineVariant,
+        paddingTop: 8,
+        marginBottom: 8,
+    },
+    autoplayControlLabel: {
+        flex: 1,
+        paddingVertical: 8,
+    },
+    autoplayControlState: {
+        color: theme.colors.onSurfaceVariant,
+        marginTop: 2,
     },
     autoplayDelaySection: {
         marginTop: 8,

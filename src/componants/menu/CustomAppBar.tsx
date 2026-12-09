@@ -185,7 +185,11 @@ const CustomAppBar: React.FC<NativeStackHeaderProps & CustomAppBarProps> = ({
 
             {/* Only show cast button if not in hidden screens */}
             {!hideCastAndMenu && (
-                <Appbar.Action icon={castIcon} onPress={onButtonCastPressed}/>
+                <Appbar.Action
+                    icon={castIcon}
+                    onPress={onButtonCastPressed}
+                    accessibilityLabel={i18n.t(isConnected && castManager.isConnected() ? 'disconnect' : 'cast_on')}
+                />
             )}
 
             {/* Only show menu if not in hidden screens */}

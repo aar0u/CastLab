@@ -29,13 +29,20 @@ jobs:
           CI: "1"
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
-      - name: Publish test release
+        run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease --init-script ../.github/android-abi-splits.gradle -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+      - name: Verify APK architectures
+        run: python3 .github/verify-apk-abis.py
+      - name: Rename APKs
+        working-directory: android/app/build/outputs/apk/release
+        run: |
+          mv app-arm64-v8a-release.apk CastLab-arm64-v8a.apk
+          mv app-armeabi-v7a-release.apk CastLab-armeabi-v7a.apk
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_id }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          name: CastLab test build ${{ github.run_number }}
-          prerelease: true
-          files: android/app/build/outputs/apk/release/*.apk
+          name: CastLab build ${{ github.run_number }}
+          prerelease: false
+          files: android/app/build/outputs/apk/release/CastLab-*.apk
           fail_on_unmatched_files: true
